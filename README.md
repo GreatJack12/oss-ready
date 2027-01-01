@@ -12,7 +12,7 @@
 - OSI-approved licenses across your owned non-fork repos
 
 **Qualifying tracks (meet at least 1)**
-1. **Maintainers & Library Authors** — npm monthly downloads + crates.io recent downloads + RubyGems check *(notes PyPI / GitHub dependents for manual verification)*
+1. **Maintainers & Library Authors** — npm monthly downloads + crates.io recent downloads + RubyGems check + PyPI monthly downloads. The web app and CLI check up to five distinct `https://pypi.org/project/NAME/` homepage links on non-fork repositories via PyPI Stats. Verify ownership, unlinked packages, blocked or rate-limited results and GitHub dependents manually.
 2. **Core Contributors** — public org memberships matching recognized foundations/language projects *(e.g. `python`, `rust-lang`, `nodejs`, `apache`, `cncf`, `kubernetes`, `django`, `rails`)*
 3. **Active Contributors** — `100+` merged PRs in repos you don't own (last 12 months)
 4. **Community Builders** — `20+` unique external contributors with merged PRs on one owned repo (last 12 months)

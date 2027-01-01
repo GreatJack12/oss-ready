@@ -211,6 +211,32 @@ async function checkCrates(fetchImpl, username) {
   }
 }
 
+// A GitHub username need not match a PyPI project. Only use explicit project links.
+async function checkPyPI(fetchImpl, repos) {
+  const names = new Set();
+  for (const repo of repos) {
+    const match = /^https?:\/\/pypi\.org\/project\/([a-z0-9][a-z0-9._-]*)(?:[/?#]|$)/i.exec(repo.homepage);
+    if (match) names.add(match[1].toLowerCase().replace(/[-_.]+/g, '-'));
+  }
+
+  let packages = 0;
+  let monthlyDownloads = 0;
+  for (const name of [...names].slice(0, 5)) {
+    try {
+      const result = await fetchJson(fetchImpl, `https://pypistats.org/api/packages/${name}/recent`);
+      if (result.rateLimited) break;
+      const count = result.data?.data?.last_month;
+      if (!result.ok || !Number.isSafeInteger(count) || count < 0) continue;
+      packages++;
+      monthlyDownloads += count;
+    } catch {
+      // Browser CORS restrictions and network failures leave this package for manual review.
+    }
+  }
+  const status = packages === 0 ? 'unavailable' : packages < names.size ? 'partial' : 'ok';
+  return { status, packages, monthlyDownloads };
+}
+
 async function checkRubyGems(fetchImpl, username) {
   // rubygems.org omits Access-Control-Allow-Origin, so skip it in browsers to avoid CORS errors.
   if (typeof globalThis.window !== 'undefined') {
@@ -332,10 +358,11 @@ export async function checkEligibility(rawUsername, options = {}) {
   const recentActivityPass = latestActivityDays <= THRESHOLDS.recentActivityDays;
 
   // Track 1: Maintainers & library authors
+  const pypi = await checkPyPI(fetchImpl, ownRepos);
   const estimatedMonthlyDownloads =
-    npm.monthlyDownloads + (crates.recentDownloads ? Math.round(crates.recentDownloads / 3) : 0);
+    npm.monthlyDownloads + pypi.monthlyDownloads + (crates.recentDownloads ? Math.round(crates.recentDownloads / 3) : 0);
   const registriesUnavailable =
-    npm.status === 'unavailable' && crates.status === 'unavailable' && rubyGems.status === 'unavailable';
+    npm.status === 'unavailable' && crates.status === 'unavailable' && rubyGems.status === 'unavailable' && pypi.status === 'unavailable';
   const track1Pass = estimatedMonthlyDownloads >= THRESHOLDS.monthlyDownloads;
   const registryNotes = [];
   if (npm.status === 'ok') registryNotes.push(`npm: ${npm.packages} pkg (${npm.monthlyDownloads.toLocaleString()}/mo)`);
@@ -343,7 +370,9 @@ export async function checkEligibility(rawUsername, options = {}) {
   if (crates.status === 'ok') registryNotes.push(`crates.io: ${crates.packages} crate(s)`);
   else registryNotes.push('crates.io: unavailable (check via CLI)');
   if (rubyGems.status === 'ok' && rubyGems.exists) registryNotes.push('RubyGems: profile found');
-  registryNotes.push('PyPI & GitHub dependents: verify manually');
+  if (pypi.packages) registryNotes.push(`PyPI: ${pypi.packages} linked package(s) (${pypi.monthlyDownloads.toLocaleString()}/mo)`);
+  if (pypi.status !== 'ok') registryNotes.push('PyPI: verify missing packages manually');
+  registryNotes.push('GitHub dependents: verify manually');
 
   // Track 2: Core contributors
   const orgs = Array.isArray(orgsRes.data) ? orgsRes.data.map((o) => o.login) : [];
@@ -677,7 +706,7 @@ export async function checkEligibility(rawUsername, options = {}) {
     verdictSummary,
     nextSteps,
     warnings,
-    registries: { npm, crates, rubyGems },
+    registries: { npm, crates, rubyGems, pypi },
   };
 }
 

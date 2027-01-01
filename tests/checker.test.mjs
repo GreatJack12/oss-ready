@@ -403,3 +403,28 @@ test('Markdown shows zero merged external PRs for a new, empty profile', async (
   assert.match(markdown, /\b0 \/ 100 merged external PRs/);
   assert.doesNotMatch(markdown, /undefined|NaN|Infinity/);
 });
+
+test('PyPI counts linked projects once and handles unavailable stats', async () => {
+  for (const status of [200, 429, 503, 0]) {
+    let calls = 0;
+    const fetchImpl = async (url) => {
+      if (url.endsWith('/users/octocat')) return Response.json({ login: 'octocat' });
+      if (url.includes('/repos?')) return Response.json([
+        { homepage: 'https://pypi.org/project/Example_Pkg/' },
+        { homepage: 'https://pypi.org/project/example-pkg' },
+        { homepage: 'https://pypi.org/project/other/', fork: true },
+      ]);
+      if (url === 'https://pypistats.org/api/packages/example-pkg/recent') {
+        calls++;
+        if (!status) throw new TypeError('CORS');
+        return Response.json({ data: { last_month: 200000 } }, { status });
+      }
+      return Response.json([]);
+    };
+    const report = await checkEligibility('octocat', { fetchImpl });
+    assert.equal(calls, 1);
+    assert.equal(report.registries.pypi.status, status === 200 ? 'ok' : 'unavailable');
+    assert.equal(report.tracks[0].current, status === 200 ? 200000 : 0);
+    if (status !== 200) assert.match(report.tracks[0].details, /PyPI: verify/);
+  }
+});
